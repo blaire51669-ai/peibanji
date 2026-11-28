@@ -2,7 +2,7 @@
 // 只需改下面两个值：控制台「概览」里的身份标（prefix）、「场景管理」里的场景 ID（sceneId）。
 // 后端环境变量 CAPTCHA_SCENE_ID 要与这里的 sceneId 一致。
 (function () {
-  const CONFIG = { prefix: '', sceneId: '' };
+  const CONFIG = { prefix: '1ihsl1', sceneId: '1plt2nun' };
 
   let state = CONFIG.prefix && CONFIG.sceneId ? 'idle' : 'unconfigured';   // idle | loading | ready | failed | unconfigured
   let ready = null, pending = null;
