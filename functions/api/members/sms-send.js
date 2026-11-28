@@ -1,15 +1,14 @@
-import { json, clientIp, isPhone, turnstileOk, tooMany, issueCode, dropCode } from '../../_lib/util.js';
+import { json, clientIp, isPhone, tooMany, issueCode, dropCode } from '../../_lib/util.js';
 import { sendSms } from '../../_lib/aliyun.js';
 
 // 发送验证码。purpose：register（注册）或 reset（找回密码）
 export async function onRequestPost({ request, env }) {
   try {
-    const { phone, purpose, turnstileToken } = await request.json();
+    const { phone, purpose } = await request.json();
     const p = String(phone || '').trim();
     if (!isPhone(p) || !['register', 'reset'].includes(purpose)) return json({ error: '请输入正确的11位手机号。' }, 400);
-    if (!await turnstileOk(String(turnstileToken || ''), request, env)) return json({ error: '请先完成安全验证后重试。' }, 400);
 
-    // 限流：先验证码人机验证，再限制频率，避免别人拿你的手机号来占用次数
+    // 限流（已取消人机验证，防刷全靠这里）：IP、手机号、全站每日总量
     if (await tooMany(env, `sms-ip:${clientIp(request)}`, 10, 3600)) return json({ error: '发送次数过多，请稍后再试。' }, 429);
     if (await tooMany(env, `sms-phone-min:${p}`, 1, 60)) return json({ error: '发送太频繁，请60秒后再试。' }, 429);
     if (await tooMany(env, `sms-phone-day:${p}`, 5, 86400)) return json({ error: '该手机号今天发送次数已达上限，请明天再试。' }, 429);
