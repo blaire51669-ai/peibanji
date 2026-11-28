@@ -30,9 +30,9 @@
 | Pages Functions / Worker | 接收注册、校验数据、鉴权管理端 |
 | D1 | 保存会员文本资料与审核状态 |
 | R2 | 保存照片对象；通过 Worker 生成受控访问 URL |
-| Turnstile | 防机器人提交 |
+| 阿里云验证码 2.0 | 防机器人提交 |
 
-建议接口：`GET /api/guests` 只返回 `status='published'` 的脱敏资料；`POST /api/registrations` 验证 Turnstile、限制频率、创建 `pending` 资料；`POST /api/uploads` 仅在完成校验后签发上传凭据或由 Worker 直接写 R2；`PATCH /api/admin/guests/:id` 需管理员登录后审核发布。前端可在 `app.js` 中把本地保存逻辑替换为这些 API 调用。
+建议接口：`GET /api/guests` 只返回 `status='published'` 的脱敏资料；`POST /api/registrations` 验证阿里云验证码、限制频率、创建 `pending` 资料；`POST /api/uploads` 仅在完成校验后签发上传凭据或由 Worker 直接写 R2；`PATCH /api/admin/guests/:id` 需管理员登录后审核发布。前端可在 `app.js` 中把本地保存逻辑替换为这些 API 调用。
 
 数据库示例：
 
@@ -55,7 +55,7 @@ CREATE INDEX guests_published ON guests(status, created_at DESC);
 
 - 默认审核后才公开；公开端不展示电话、精确地址、身份证件、聊天记录等敏感信息。
 - 上传端须限制 MIME 类型、文件尺寸和像素，重编码图片以移除 EXIF/GPS；R2 桶保持私有。
-- 必须配置 Turnstile、IP 限流、内容审查与管理员身份验证；不要把 D1、R2 或管理员密钥写进前端。
+- 必须配置阿里云验证码、IP 限流、内容审查与管理员身份验证；不要把 D1、R2 或管理员密钥写进前端。
 - 提供删除/更正入口和资料保留期限。处理个人信息前应按实际运营地咨询合规意见并发布正式隐私政策。
 - 页面中的样例会员均为演示内容；上线前请替换或删除。
 
@@ -71,7 +71,7 @@ app.js       演示数据、本地登记、照片预览和筛选
 
 项目内置 `functions/`，Cloudflare Pages 会在部署时识别这些 Functions。创建 D1 数据库及私有 R2 桶后，在 Pages 的 **Settings → Bindings** 中分别绑定为 `DB` 和 `PHOTOS`；再将 `migrations/0001_init.sql` 导入 D1。在 **Variables and Secrets** 添加加密变量 `TURNSTILE_SECRET` 与随机强密码 `ADMIN_TOKEN`。
 
-创建 Turnstile widget 后，将其公开 Site Key 填入 `index.html` 中 `PEIBANJI_TURNSTILE_SITEKEY`。重新部署后，用户资料会进入待审核队列；站长访问 `/admin.html` 并输入 `ADMIN_TOKEN`，可发布或拒绝资料。令牌绝不可写进公开网页、分享或保存到浏览器。
+按下文「阿里云验证码 2.0」一节配置好验证码后重新部署，，用户资料会进入待审核队列；站长访问 `/admin.html` 并输入 `ADMIN_TOKEN`，可发布或拒绝资料。令牌绝不可写进公开网页、分享或保存到浏览器。
 
 ## 数据库迁移顺序
 
@@ -83,7 +83,7 @@ app.js       演示数据、本地登记、照片预览和筛选
 
 ## 手机号注册与短信验证（阿里云短信服务）
 
-会员注册、找回密码使用「手机号 + 短信验证码」。验证码由服务端生成，只保存哈希，5 分钟有效，错误 5 次作废；发送前须通过 Turnstile，并有 IP、手机号、全站三层限流。
+会员注册、找回密码使用「手机号 + 短信验证码」。验证码由服务端生成，只保存哈希，5 分钟有效，错误 5 次作废；发送前须通过阿里云验证码 2.0，并有 IP、手机号、全站三层限流。
 
 在 Cloudflare Pages 的 **Settings → Variables and Secrets** 添加：
 
@@ -94,9 +94,12 @@ app.js       演示数据、本地登记、照片预览和筛选
 | `SMS_TEMPLATE_CODE` | 验证码模板 CODE，默认 `SMS_338955556`（模板内容：您的验证码为：${code}，请勿泄露于他人！） |
 | `SMS_CODE_PARAM` | 模板里验证码变量名，默认 `code` |
 | `SMS_DAILY_LIMIT` | 可选，全站每日短信上限，默认 300 |
+| `CAPTCHA_SCENE_ID` | 阿里云验证码 2.0 的场景 ID（与 `member.html` 里的 `sceneId` 一致，后端校验时用来防止前端被改成别的场景） |
 | `PBKDF2_ITERATIONS` | 可选，免费版 CPU 超时时可调低（10000–100000） |
 
-另需 `TURNSTILE_SECRET`、`ADMIN_TOKEN` 以及 `DB`、`PHOTOS` 绑定。修改变量后需重新部署才会生效。
+另需 `ADMIN_TOKEN` 以及 `DB`、`PHOTOS` 绑定。修改变量后需重新部署才会生效。
+
+**阿里云验证码 2.0**：控制台开通后，在「概览」复制身份标（prefix）、在「场景管理」新建场景（弹窗式）并复制场景 ID，填入 `captcha.js` 顶部的 `CONFIG`（会员中心和首页联系表单共用）；RAM 子账号需额外授予验证码服务的调用权限。注册、登录、找回密码、首页「申请获取联系方式」弹窗验证后，由后端调用 `VerifyIntelligentCaptcha` 校验；阿里云自身超时/5xx 时放行（只记日志），仍有限流兜底。
 
 ## 会员资料与审核流程
 
