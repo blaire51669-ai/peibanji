@@ -47,7 +47,8 @@ export async function startSession(env, memberId) {
 // 未配置密钥、阿里云明确判定不通过、或接口返回 4xx（权限/参数错误）一律拒绝；
 // 阿里云自己的网络超时、5xx 按官方建议放行（只记日志），此时仍有下面的限流兜底。
 export async function captchaOk(param, env) {
-  if (!param || param.length > 10000) return false;
+  if (!param) { console.error('captchaOk: 没有收到 captchaVerifyParam'); return false; }
+  if (param.length > 10000) { console.error('captchaOk: captchaVerifyParam 过长', param.length); return false; }
   if (!env.ALIYUN_ACCESS_KEY_ID || !env.ALIYUN_ACCESS_KEY_SECRET) { console.error('captchaOk: ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET 未配置'); return false; }
   try {
     const query = { CaptchaVerifyParam: param };
@@ -61,8 +62,12 @@ export async function captchaOk(param, env) {
     const r = await fetch(`https://${host}/?${queryString}`, { method: 'POST', headers: sendHeaders, signal: AbortSignal.timeout(5000) });
     if (r.status >= 500) { console.error('captchaOk: 阿里云 5xx，放行', r.status); return true; }
     const j = await r.json().catch(() => ({}));
-    if (j.Success === true) return j.Result && j.Result.VerifyResult === true;
-    console.error('captchaOk failed:', r.status, j.Code, j.Message);
+    if (j.Success === true) {
+      const pass = !!(j.Result && j.Result.VerifyResult === true);
+      if (!pass) console.error('captchaOk 未通过: VerifyCode=', j.Result && j.Result.VerifyCode, '参数长度=', param.length);
+      return pass;
+    }
+    console.error('captchaOk 接口报错:', r.status, j.Code, j.Message, '参数长度=', param.length);
     return false;
   } catch (e) {
     console.error('captchaOk error，放行:', e && e.message);
