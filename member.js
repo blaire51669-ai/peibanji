@@ -1,23 +1,4 @@
 const $ = s => document.querySelector(s);
-const widgets = {};
-
-// Turnstile：按需渲染，等脚本加载完成；10 秒还没加载出来就提示
-function renderWidget(name, selector) {
-  if (widgets[name] !== undefined) return;
-  widgets[name] = null;
-  const start = Date.now();
-  const timer = setInterval(() => {
-    if (window.turnstile) {
-      clearInterval(timer);
-      widgets[name] = window.turnstile.render(selector, { sitekey: window.PEIBANJI_TURNSTILE_SITEKEY });
-    } else if (Date.now() - start > 10000) {
-      clearInterval(timer);
-      $(selector).textContent = '安全验证组件加载失败，请检查网络后刷新页面。';
-    }
-  }, 200);
-}
-const getToken = name => (widgets[name] ? window.turnstile.getResponse(widgets[name]) : '') || '';
-const resetToken = name => { if (widgets[name]) window.turnstile.reset(widgets[name]); };
 
 async function api(url, method, body) {
   const r = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -35,7 +16,6 @@ function showForm(name) {
   for (const f of ['login', 'register', 'forgot']) $(`#${f}-form`).hidden = f !== name;
   $('#tab-login').className = 'button ' + (name === 'register' ? 'ghost' : 'primary');
   $('#tab-register').className = 'button ' + (name === 'register' ? 'primary' : 'ghost');
-  renderWidget(name, `#${name}-ts`);
 }
 function showGuest() { $('#member-view').hidden = true; $('#guest-view').hidden = false; showForm('login'); }
 const reviewLabel = { pending: '审核状态：审核中，通过后将在首页公开展示。', published: '审核状态：已公开展示。', rejected: '审核状态：未通过，请修改资料或更换照片后重新保存。' };
@@ -77,18 +57,16 @@ async function loadMe() {
   return true;
 }
 
-// 获取验证码：需要先完成安全验证；成功后按钮倒计时 60 秒
-function setupSend({ btn, phoneInput, purpose, widget, msg }) {
+// 获取验证码：成功后按钮倒计时 60 秒（防刷由服务端限流负责）
+function setupSend({ btn, phoneInput, purpose, msg }) {
   $(btn).onclick = async () => {
     const phone = $(phoneInput).value.trim(), m = $(msg);
     if (!isPhone(phone)) { m.textContent = '请输入正确的11位手机号。'; return; }
-    const token = getToken(widget);
-    if (!token) { m.textContent = '请先完成上方的安全验证。'; return; }
     const b = $(btn);
     b.disabled = true;
     m.textContent = '正在发送验证码…';
     try {
-      const res = await api('/api/members/sms-send', 'POST', { phone, purpose, turnstileToken: token });
+      const res = await api('/api/members/sms-send', 'POST', { phone, purpose });
       m.textContent = res.message;
       let n = 60;
       b.textContent = `${n}s 后重发`;
@@ -100,13 +78,11 @@ function setupSend({ btn, phoneInput, purpose, widget, msg }) {
     } catch (err) {
       m.textContent = err.message;
       b.disabled = false;
-    } finally {
-      resetToken(widget);
     }
   };
 }
-setupSend({ btn: '#register-send', phoneInput: '#rph', purpose: 'register', widget: 'register', msg: '#register-msg' });
-setupSend({ btn: '#forgot-send', phoneInput: '#fph', purpose: 'reset', widget: 'forgot', msg: '#forgot-msg' });
+setupSend({ btn: '#register-send', phoneInput: '#rph', purpose: 'register', msg: '#register-msg' });
+setupSend({ btn: '#forgot-send', phoneInput: '#fph', purpose: 'reset', msg: '#forgot-msg' });
 
 $('#tab-login').onclick = () => showForm('login');
 $('#tab-register').onclick = () => showForm('register');
@@ -117,18 +93,14 @@ $('#login-form').onsubmit = async e => {
   e.preventDefault();
   const msg = $('#login-msg');
   if (!isPhone($('#lph').value.trim())) { msg.textContent = '请输入正确的11位手机号。'; return; }
-  const token = getToken('login');
-  if (!token) { msg.textContent = '请先完成安全验证。'; return; }
   msg.textContent = '正在登录…';
   try {
-    await api('/api/members/login', 'POST', { phone: $('#lph').value.trim(), password: $('#lp').value, turnstileToken: token });
+    await api('/api/members/login', 'POST', { phone: $('#lph').value.trim(), password: $('#lp').value });
     $('#lp').value = '';
     msg.textContent = '登录成功，正在进入会员展示…';
     location.href = 'index.html#guests';
   } catch (err) {
     msg.textContent = err.message;
-  } finally {
-    resetToken('login');
   }
 };
 
