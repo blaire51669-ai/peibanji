@@ -2,10 +2,13 @@
 // 只需改下面两个值：控制台「概览」里的身份标（prefix）、「场景管理」里的场景 ID（sceneId）。
 // 后端环境变量 CAPTCHA_SCENE_ID 要与这里的 sceneId 一致。
 (function () {
-  const CONFIG = { prefix: '1ihsl1', sceneId: '1plt2nun' };
+  const CONFIG = { prefix: '', sceneId: '' };
 
   let state = CONFIG.prefix && CONFIG.sceneId ? 'idle' : 'unconfigured';   // idle | loading | ready | failed | unconfigured
   let ready = null, pending = null;
+
+  // 把结果交给页面（只执行一次）
+  function finish() { const p = pending; if (p && p.out) { pending = null; p.done(p.out); } }
 
   function preload() {
     if (state !== 'idle') return ready;
@@ -35,13 +38,16 @@
                 const r = await fetch(p.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...p.body, captchaVerifyParam: param }) });
                 const j = await r.json().catch(() => ({}));
                 p.out = { ok: r.ok, data: j };
-                return { captchaResult: r.ok || j.captchaPassed === true, bizResult: r.ok };
+                const passed = r.ok || j.captchaPassed === true;
+                if (passed) setTimeout(finish, 0);   // 验证已通过：请求一返回就显示结果，不依赖 onBizResultCallback
+                return { captchaResult: passed, bizResult: r.ok };
               } catch {
                 p.out = { ok: false, data: { error: '网络异常，请稍后再试。' } };
+                setTimeout(finish, 0);
                 return { captchaResult: true, bizResult: false };
               }
             },
-            onBizResultCallback: () => { const p = pending; pending = null; if (p && p.out) p.done(p.out); },
+            onBizResultCallback: finish,   // 兜底；finish 只会执行一次
             onError: () => { state = 'failed'; }
           });
           state = 'ready'; resolve(true);
